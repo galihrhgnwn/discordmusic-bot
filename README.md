@@ -1,21 +1,45 @@
-# Smusic Bot
+# smusic-bot (Rust)
 
-A Discord music bot built with Node.js and Discord.js. It plays YouTube audio in voice channels, supports queue management, optional YouTube account sessions, and uses the PytubeDL backend for media downloads.
+A Discord music bot written in Rust, ported from the original Node.js/Discord.js codebase. It plays YouTube audio in voice channels, manages per-server queues, and exposes the same slash and `!` prefix command surface as the older bot.
+
+## Why Rust
+
+The original bot depended on Discord.js, a hosted PytubeDL HTTP API, and `youtubei.js`. The Rust port replaces all of that with the [rst-ytdlp](https://github.com/galihrhgnwn/rst-ytdlp) library (InnerTube client, search, playlists, downloader) plus [serenity](https://github.com/serenity-rs/serenity) and [songbird](https://github.com/serenity-rs/songbird) for the Discord gateway and voice streaming. No binary dependencies beyond ffmpeg are required.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    GW[Discord Gateway] -->|interaction_create| CI[commands::handle_interaction]
+    GW -->|message_create| CM[commands::handle_message]
+    CI --> D[commands::dispatch]
+    CM --> D
+    D --> CMD[play / queue / playback / volume / quality / download / recommend / keepjoin / help]
+    CMD --> PL[player::play_current]
+    PL --> YT[youtube module]
+    YT --> RST[rst-ytdlp library]
+    RST --> IT[InnerTube API]
+    PL --> SB[Songbird voice connection]
+    SB --> VC[Voice channel]
+    PL --> END[TrackEndHandler]
+    END --> PL
+```
 
 ## Features
 
-- Play songs, playlists, and media URLs through slash commands.
+- Play songs, playlists, and media URLs through slash commands or `!` prefix.
+- Search results presented in a Discord select menu; the requester picks a track.
 - Per-server queues with skip, pause, resume, loop, autoplay, shuffle, and volume controls.
-- Audio downloads through the PytubeDL backend with youtubei.js and yt-search fallbacks for metadata and search.
-- Local audio caching with a configurable cache manager.
-- Global slash command registration when the bot logs in.
-- Optional personal YouTube Music sessions through a simple HTML cookie page.
+- Audio streaming directly from YouTube via rst-ytdlp's InnerTube client; quality levels map to bitrate bands.
+- Playlist expansion with bounded concurrency; Spotify links resolve through oEmbed then search.
+- `/download` extracts the current song to mp3 using rst-ytdlp's downloader plus ffmpeg.
 - Automatic voice channel status updates showing the current song title.
+- Idle disconnect after 5 minutes unless `/keepjoin` is enabled.
 
 ## Requirements
 
-- Node.js 20 or newer.
-- FFmpeg available in `PATH`, or the bundled `ffmpeg-static` binary.
+- Rust 1.75+ toolchain.
+- FFmpeg available on `PATH` or via `FFMPEG_PATH`.
 - A Discord application with a valid bot token.
 
 ## Installation
@@ -23,7 +47,6 @@ A Discord music bot built with Node.js and Discord.js. It plays YouTube audio in
 ```bash
 git clone https://github.com/galihrhgnwn/discordmusic-bot.git
 cd discordmusic-bot
-npm install
 cp .env.example .env
 ```
 
@@ -31,13 +54,11 @@ Edit `.env` and set `DISCORD_TOKEN`. Keep the file private and never commit it.
 
 ## Running the Bot
 
-Run the bot directly:
-
 ```bash
-npm run bot
+cargo run --release
 ```
 
-The bot starts the Discord client and a small HTTP server for the optional HTML authentication flow. It does not run a dashboard or a Next.js application. When playback starts, the bot updates the connected voice channel status to `Now playing: <song title>`. When playback stops or the queue becomes empty, it changes the status to `Not playing anything`.
+The bot connects to Discord, registers slash commands (globally, or for a single guild when `DISCORD_GUILD_ID` is set), and starts listening. When playback starts it sets the voice channel status to `Now playing: <song title>`; when playback stops or the queue empties, it changes the status to `Not playing anything`.
 
 ## Commands
 
@@ -45,30 +66,24 @@ Every command is available through both Discord slash commands and the `!` messa
 
 | Command | Description |
 | --- | --- |
-| `/play query:<title or URL>` | Play a song or playlist. |
-| `/chart` | Show music charts by region and genre. |
-| `/playlist list` | List available YouTube Music playlists. |
-| `/playlist play query:<name>` | Play a playlist. |
-| `/playlist search query:<term>` | Search YouTube Music playlists. |
-| `/auth login` | Receive an HTML link to connect a personal YouTube account. |
-| `/auth status` | Check the YouTube account connection status. |
-| `/auth logout` | Disconnect the YouTube account. |
+| `/play query:<title or URL>` | Play a song, playlist, or Spotify link. Search results open a selection menu. |
+| `/queue view` | View the queue (paginated when long). |
+| `/queue clear` | Clear the queue. |
+| `/queue remove index:<number>` | Remove an item from the queue. |
 | `/pause` | Pause playback. |
 | `/resume` | Resume playback. |
 | `/skip` | Skip the current song. |
 | `/stop` | Stop playback and clear the queue. |
-| `/queue view` | View the queue. |
-| `/queue clear` | Clear the queue. |
-| `/queue remove index:<number>` | Remove an item from the queue. |
-| `/shuffle` | Shuffle the queue. |
 | `/loop` | Toggle loop mode. |
 | `/autoplay` | Toggle autoplay. |
+| `/shuffle` | Shuffle the queue. |
 | `/volume level:<1-100>` | Set the playback volume. |
-| `/quality level:<low\|medium\|high>` | Set the preferred audio quality. |
-| `/now` | Show the currently playing song. |
-| `/download` | Download the current song. |
-| `/recommend` | Show recommendations based on the current song. |
-| `/keepjoin` | Keep the bot in the voice channel. |
+| `/quality level:<low|medium|high|lossless>` | Set the preferred audio quality. |
+| `/now` | Show the currently playing song with a progress bar. |
+| `/history` | Show playback history. |
+| `/download` | Download the current song as mp3. |
+| `/recommend` | Queue related songs based on the current song. |
+| `/keepjoin` | Keep the bot in the voice channel after the queue ends. |
 | `/quitjoin` | Disable persistent voice channel mode. |
 | `/help` | Show the command list. |
 
@@ -78,67 +93,26 @@ Every command is available through both Discord slash commands and the `!` messa
 | --- | --- | --- |
 | `DISCORD_TOKEN` | Yes | Bot token from the Discord Developer Portal. |
 | `DISCORD_GUILD_ID` | No | Server ID for immediate command registration. Leave empty for global registration. |
-| `AUTH_WEB_URL` | No | Public URL for the HTML authentication page. Default: `http://localhost:25557`. |
-| `PYTUBE_API_URL` | No | Downloader endpoint. Default: `http://dono-03.danbot.host:1386`. |
+| `AUTH_WEB_URL` | No | Kept for compatibility; not used yet. Default: `http://localhost:25557`. |
 | `BOT_OWNER_ID` | No | Discord user ID of the bot owner. |
-
-## YouTube Authentication
-
-YouTube authentication is optional. Run `/auth login` in Discord to receive a private HTML link. Open the link, paste a Netscape cookie export from your browser, and submit the form to validate and save the account session. The link expires after 5 minutes and should not be shared.
-
-Each pending link is generated from a cryptographically random token and is bound to the Discord user who requested it. Saved cookies, YouTube sessions, account profiles, and personal playlist lookups are stored under that Discord user ID. Users cannot use another user's pending link or access another user's saved playlist session. Songs queued from personal searches, playlists, charts, and recommendations retain the requesting Discord user ID for requester-aware playback.
-
-The HTML authentication page is served at `/auth/cookie` by the lightweight server on port `25557`. Set `AUTH_WEB_URL` to a public URL when the bot is running on a remote server:
-
-```env
-AUTH_WEB_URL="https://bot.example.com"
-```
-
-Never send Discord tokens or YouTube cookies through chat, issues, or commits.
-
-## Downloader Backend
-
-The bot uses the documented PytubeDL audio endpoint:
-
-```text
-GET /api/download/audio?url=<youtube-url>&format=m4a
-```
-
-The default endpoint is `http://dono-03.danbot.host:1386` and can be overridden with `PYTUBE_API_URL`.
+| `FFMPEG_PATH` | No | Path to the ffmpeg binary. Default: `ffmpeg`. |
 
 ## Development
 
-Check the project before committing changes:
-
 ```bash
-npm run lint
+cargo fmt
+cargo clippy -- -D warnings
+cargo test
+cargo build --release
 ```
 
-Keep the working tree clean and do not commit credentials, runtime caches, or temporary files. Run `npm run lint` before committing changes.
+Keep the working tree clean and never commit credentials or runtime caches. Unit tests cover URL parsing, queue operations, quality selection, and the search result parser; audio streaming requires a live Discord token and voice channel.
 
-## Project Structure
+## Known Limitations
 
-```text
-discordbot/
-  auth/           HTML authentication page and auth handler
-  commands/       Discord command handlers
-  core/           Player, queue, downloader, sessions, and command registration
-  utils/          Cache, logging, permissions, and shared helpers
-```
-
-The runtime entry point is `discordbot/index.js`.
-
-## Troubleshooting
-
-If the bot cannot log in, check `DISCORD_TOKEN` and confirm that the bot was invited with the `bot` and `applications.commands` scopes.
-
-If audio cannot be played, make sure FFmpeg is available and that `PYTUBE_API_URL` is reachable from the bot server.
-
-If the voice channel status does not change, grant the bot `SET_VOICE_CHANNEL_STATUS`. Discord may also require `MANAGE_CHANNELS` depending on channel ownership.
-
-If slash commands are not visible, wait for global Discord registration to propagate or use `DISCORD_GUILD_ID` for immediate registration during development.
-
-If HTML authentication links cannot be opened from another device, set `AUTH_WEB_URL` to the public address of the bot server and expose port `25557`.
+- YouTube cookie authentication (`/auth`) and music charts (`/chart`) from the original bot are not ported. They depend on authenticated InnerTube sessions; rst-ytdlp does not expose that flow yet.
+- Personal YouTube Music playlists (`/playlist`) are not ported for the same reason.
+- A video URL with a start timestamp starts the track from the beginning; timestamp seeking in a live stream is not supported.
 
 ## License
 
