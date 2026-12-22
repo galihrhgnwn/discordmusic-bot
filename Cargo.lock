@@ -2903,6 +2903,7 @@ dependencies = [
 [[package]]
 name = "rst-ytdlp"
 version = "0.2.0"
+source = "git+https://github.com/galihrhgnwn/rst-ytdlp#34718d289cba4c675b154901bb08a1290f454e6f"
 dependencies = [
  "anyhow",
  "clap",
