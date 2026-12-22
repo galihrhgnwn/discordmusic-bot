@@ -1,6 +1,6 @@
 use serenity::all::{
     ButtonStyle, Color, CreateActionRow, CreateButton, CreateEmbed, CreateEmbedFooter,
-    CreateMessage, CreateSelectMenu, CreateSelectMenuKind, CreateSelectMenuOption,
+    CreateSelectMenu, CreateSelectMenuKind, CreateSelectMenuOption,
 };
 
 use crate::state::Song;
@@ -198,15 +198,4 @@ pub fn page_buttons(page: usize, pages: usize) -> CreateActionRow {
         .style(ButtonStyle::Primary)
         .disabled(page == pages);
     CreateActionRow::Buttons(vec![prev, next])
-}
-
-pub fn message_with_embed(embed: CreateEmbed) -> CreateMessage {
-    CreateMessage::new().embed(embed)
-}
-
-pub fn message_with_embed_components(
-    embed: CreateEmbed,
-    components: Vec<CreateActionRow>,
-) -> CreateMessage {
-    CreateMessage::new().embed(embed).components(components)
 }

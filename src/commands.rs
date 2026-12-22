@@ -25,7 +25,7 @@ const QUEUE_PAGE_SIZE: usize = 10;
 #[derive(Clone)]
 pub enum ReplyTo {
     Channel(ChannelId),
-    Interaction(CommandInteraction),
+    Interaction(Box<CommandInteraction>),
 }
 
 impl ReplyTo {
@@ -638,7 +638,7 @@ pub async fn handle_interaction(ctx: &Context, interaction: CommandInteraction) 
 
     let args = map_options(&interaction);
     let name = interaction.data.name.clone();
-    let reply = ReplyTo::Interaction(interaction);
+    let reply = ReplyTo::Interaction(Box::new(interaction));
     let c = CmdCtx {
         ctx,
         guild_id,

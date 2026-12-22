@@ -54,7 +54,7 @@ fn song_from_details(
 ///
 /// Low takes the lowest bitrate, medium prefers a stream at or below
 /// 128 kbps, and high/lossless take the best available audio.
-fn pick_audio_for_quality<'a>(pr: &'a PlayerResponse, quality: Quality) -> Option<&'a Format> {
+fn pick_audio_for_quality(pr: &PlayerResponse, quality: Quality) -> Option<&Format> {
     let audios: Vec<&Format> = pr
         .all_formats()
         .filter(|f| f.is_audio_stream() && f.has_url())

@@ -212,12 +212,7 @@ pub async fn advance_and_play(ctx: &Context, guild_id: GuildId) {
         let state = State::state_arc(ctx).await;
         let mut map = state.0.write().await;
         let st = map.entry(guild_id.get()).or_default();
-        if let Some(song) = st.current.take() {
-            st.history.insert(0, song);
-            st.history.truncate(10);
-        }
-        st.current = st.queue.pop_front();
-        st.started_at = None;
+        st.advance();
         st.task_active = false;
     }
 

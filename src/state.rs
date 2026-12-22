@@ -103,10 +103,6 @@ impl GuildState {
         self.current.as_ref()
     }
 
-    pub fn queue_length(&self) -> usize {
-        self.queue.len()
-    }
-
     pub fn enqueue(&mut self, song: Song) {
         self.queue.push_back(song);
     }
@@ -144,10 +140,6 @@ impl GuildState {
     pub fn history(&self) -> Vec<Song> {
         self.history.clone()
     }
-
-    pub fn queue_as_vec(&self) -> Vec<Song> {
-        self.queue.iter().cloned().collect()
-    }
 }
 
 /// Global state map keyed by guild id.
@@ -166,24 +158,6 @@ impl State {
 
     pub fn new() -> Self {
         State(RwLock::new(HashMap::new()))
-    }
-
-    pub async fn get(&self, guild_id: u64) -> GuildState {
-        self.0
-            .read()
-            .await
-            .get(&guild_id)
-            .cloned()
-            .unwrap_or_default()
-    }
-
-    pub async fn mutate<F, R>(&self, guild_id: u64, f: F) -> R
-    where
-        F: FnOnce(&mut GuildState) -> R,
-    {
-        let mut map = self.0.write().await;
-        let state = map.entry(guild_id).or_default();
-        f(state)
     }
 }
 
