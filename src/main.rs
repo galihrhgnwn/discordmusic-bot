@@ -104,7 +104,35 @@ async fn main() {
         data.insert::<State>(Arc::new(State::new()));
     }
 
-    if let Err(why) = client.start().await {
-        eprintln!("Client error: {why:?}");
+    let shard_manager = client.shard_manager.clone();
+    tokio::select! {
+        _ = wait_for_shutdown() => {
+            info!("received shutdown signal, disconnecting from Discord");
+            shard_manager.shutdown_all().await;
+        }
+        result = client.start() => {
+            if let Err(why) = result {
+                eprintln!("Client error: {why:?}");
+            }
+        }
+    }
+}
+
+/// Resolve when the process should stop: SIGINT or SIGTERM on Unix,
+/// Ctrl-C elsewhere. Used to shut the gateway down cleanly.
+async fn wait_for_shutdown() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut sigint = signal(SignalKind::interrupt()).expect("install SIGINT handler");
+        let mut sigterm = signal(SignalKind::terminate()).expect("install SIGTERM handler");
+        tokio::select! {
+            _ = sigint.recv() => {}
+            _ = sigterm.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
     }
 }
