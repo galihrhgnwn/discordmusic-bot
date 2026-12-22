@@ -83,7 +83,16 @@ async fn try_play_song(
         .await
         .map_err(|e| format!("Stream failed: {e}"))?;
 
-    let input = Input::from(HttpRequest::new(reqwest::Client::new(), stream_url));
+    // Songs enqueued from a URL with a `t=` timestamp start at that offset.
+    // Seeking is delegated to ffmpeg by placing `-ss` before the input, so
+    // the stream does not need to be decoded from the beginning. The child
+    // process writes a WAV stream that Songbird plays like any other input.
+    let input = match song.start_time {
+        Some(start) if start > 0 => {
+            youtube::ffmpeg_seek_input(&config.ffmpeg_path, &stream_url, start)?
+        }
+        _ => Input::from(HttpRequest::new(reqwest::Client::new(), stream_url)),
+    };
 
     let mgr = manager(ctx).await;
     let call = mgr

@@ -35,6 +35,7 @@ flowchart TD
 - `/download` extracts the current song to mp3 using rst-ytdlp's downloader plus ffmpeg.
 - Automatic voice channel status updates showing the current song title.
 - Idle disconnect after 5 minutes unless `/keepjoin` is enabled.
+- Video URLs with a `t=` timestamp start playback from that point, using ffmpeg for seeking.
 
 ## Requirements
 
@@ -115,7 +116,7 @@ Keep the working tree clean and never commit credentials or runtime caches. Unit
 
 - YouTube cookie authentication (`/auth`) and music charts (`/chart`) from the original bot are not ported. They depend on authenticated InnerTube sessions; rst-ytdlp does not expose that flow yet.
 - Personal YouTube Music playlists (`/playlist`) are not ported for the same reason.
-- A video URL with a start timestamp starts the track from the beginning; timestamp seeking in a live stream is not supported.
+- Timestamp seeking (`t=`) jumps within the media, but some live streams ignore seek requests and start from the live edge.
 
 ## License
 

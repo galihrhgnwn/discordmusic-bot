@@ -207,6 +207,59 @@ pub async fn get_stream_url(
         .ok_or_else(|| "Audio stream has no URL".to_string())
 }
 
+/// Build ffmpeg input arguments that skip to `seconds` before playback
+/// starts. Placing `-ss` ahead of the input lets ffmpeg seek without
+/// decoding the entire stream first.
+pub fn seek_args(seconds: u64) -> Vec<String> {
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    let secs = seconds % 60;
+    if hours > 0 {
+        vec!["-ss".to_string(), format!("{hours}:{minutes:02}:{secs:02}")]
+    } else {
+        vec!["-ss".to_string(), format!("{minutes}:{secs:02}")]
+    }
+}
+
+/// Spawn an ffmpeg process that streams the given URL from `start` seconds
+/// onward as a WAV pipe, wrapped as a Songbird input. Used for video URLs
+/// with a `t=` timestamp. Returns an error if the process cannot be started.
+pub fn ffmpeg_seek_input(
+    ffmpeg_path: &str,
+    url: &str,
+    start: u64,
+) -> Result<songbird::input::Input, String> {
+    use std::process::{Command, Stdio};
+
+    let program = if ffmpeg_path.is_empty() {
+        "ffmpeg"
+    } else {
+        ffmpeg_path
+    };
+    let seek = seek_args(start);
+    let child = Command::new(program)
+        .arg("-ss")
+        .arg(&seek[1])
+        .arg("-i")
+        .arg(url)
+        .arg("-vn")
+        .arg("-ac")
+        .arg("2")
+        .arg("-ar")
+        .arg("48000")
+        .arg("-f")
+        .arg("wav")
+        .arg("-loglevel")
+        .arg("error")
+        .arg("pipe:1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Could not start ffmpeg for timestamp seek: {e}"))?;
+    Ok(songbird::input::ChildContainer::from(child).into())
+}
+
 /// Find related songs for autoplay based on the last song title.
 pub async fn get_related(
     config: &Config,
@@ -330,6 +383,34 @@ mod tests {
         );
         assert_eq!(
             pick_audio_for_quality(&pr, Quality::Lossless)
+                .unwrap()
+                .url
+                .as_deref(),
+            Some("u320")
+        );
+    }
+
+    #[test]
+    fn seek_args_format_as_clock_strings() {
+        assert_eq!(seek_args(0), vec!["-ss".to_string(), "0:00".to_string()]);
+        assert_eq!(seek_args(65), vec!["-ss".to_string(), "1:05".to_string()]);
+        assert_eq!(
+            seek_args(3723),
+            vec!["-ss".to_string(), "1:02:03".to_string()]
+        );
+    }
+
+    #[test]
+    fn medium_quality_falls_back_to_lowest() {
+        let pr = PlayerResponse {
+            streaming_data: StreamingData {
+                adaptive_formats: vec![audio(320_000, "u320")],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            pick_audio_for_quality(&pr, Quality::Medium)
                 .unwrap()
                 .url
                 .as_deref(),
