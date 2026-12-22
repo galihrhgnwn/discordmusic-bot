@@ -48,6 +48,9 @@ impl Config {
         c.auth_web_url = env::var("AUTH_WEB_URL").unwrap_or(c.auth_web_url);
         c.bot_owner_id = env::var("BOT_OWNER_ID").ok().and_then(|s| s.parse().ok());
         c.ffmpeg_path = env::var("FFMPEG_PATH").unwrap_or(c.ffmpeg_path);
+        c.download_dir = env::var("DOWNLOAD_DIR").unwrap_or(c.download_dir);
+        c.cache_dir = env::var("CACHE_DIR").unwrap_or(c.cache_dir);
+        c.data_dir = env::var("DATA_DIR").unwrap_or(c.data_dir);
         c
     }
 }

@@ -96,6 +96,9 @@ Every command is available through both Discord slash commands and the `!` messa
 | `AUTH_WEB_URL` | No | Kept for compatibility; not used yet. Default: `http://localhost:25557`. |
 | `BOT_OWNER_ID` | No | Discord user ID of the bot owner. |
 | `FFMPEG_PATH` | No | Path to the ffmpeg binary. Default: `ffmpeg`. |
+| `DOWNLOAD_DIR` | No | Directory where `/download` saves mp3 files. Default: `./downloads`. |
+| `CACHE_DIR` | No | Scratch directory for temporary files. Default: `./cache`. |
+| `DATA_DIR` | No | Directory for runtime data. Default: `./data`. |
 
 ## Development
 
