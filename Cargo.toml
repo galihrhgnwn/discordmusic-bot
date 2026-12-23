@@ -3,6 +3,8 @@ name = "smusic-bot"
 version = "0.2.0"
 edition = "2021"
 description = "A Discord music bot written in Rust"
+authors = ["Magalih Irham Gunawan <mirhamgunawan@gmail.com>"]
+repository = "https://github.com/galihrhgnwn/discordmusic-bot"
 license = "MIT"
 
 [dependencies]

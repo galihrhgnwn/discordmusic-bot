@@ -120,4 +120,4 @@ Keep the working tree clean and never commit credentials or runtime caches. Unit
 
 ## License
 
-This project is intended for personal use and experimentation. Follow the applicable service terms and laws when using external media sources.
+MIT. See [LICENSE](LICENSE). Follow the applicable service terms and laws when using external media sources.
