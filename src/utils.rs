@@ -27,8 +27,10 @@ pub fn detect_input_type(input: &str) -> InputType {
 fn video_id_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?:youtu\.be/([A-Za-z0-9_-]{11})|[?&]v=([A-Za-z0-9_-]{11}))")
-            .expect("valid video id regex")
+        Regex::new(
+            r"(?:youtu\.be/([A-Za-z0-9_-]{11})|/(?:shorts|embed)/([A-Za-z0-9_-]{11})|[?&]v=([A-Za-z0-9_-]{11}))",
+        )
+        .expect("valid video id regex")
     })
 }
 
@@ -36,6 +38,7 @@ pub fn parse_video_id(url: &str) -> Option<String> {
     let caps = video_id_re().captures(url)?;
     caps.get(1)
         .or_else(|| caps.get(2))
+        .or_else(|| caps.get(3))
         .map(|m| m.as_str().to_string())
 }
 
@@ -145,6 +148,22 @@ mod tests {
             Some("dQw4w9WgXcQ".to_string())
         );
         assert_eq!(parse_video_id("not a url"), None);
+    }
+
+    #[test]
+    fn parses_shorts_embed_and_mobile_urls() {
+        assert_eq!(
+            parse_video_id("https://www.youtube.com/shorts/dQw4w9WgXcQ"),
+            Some("dQw4w9WgXcQ".to_string())
+        );
+        assert_eq!(
+            parse_video_id("https://www.youtube.com/embed/dQw4w9WgXcQ"),
+            Some("dQw4w9WgXcQ".to_string())
+        );
+        assert_eq!(
+            parse_video_id("https://m.youtube.com/watch?v=dQw4w9WgXcQ"),
+            Some("dQw4w9WgXcQ".to_string())
+        );
     }
 
     #[test]
