@@ -346,7 +346,7 @@ async fn handle_queue(c: &CmdCtx<'_>, args: &[String]) {
         }
         _ => {
             let st = guild_state(c.ctx, c.guild_id).await;
-            if st.queue.is_empty() {
+            if st.queue.is_empty() && st.current.is_none() {
                 c.send_error("Queue is empty").await;
                 return;
             }
@@ -360,7 +360,7 @@ async fn handle_queue(c: &CmdCtx<'_>, args: &[String]) {
                 .take(QUEUE_PAGE_SIZE)
                 .cloned()
                 .collect();
-            let embed = queue_embed("this server", &items, page, pages);
+            let embed = queue_embed("this server", st.current.as_ref(), &items, page, pages);
             if pages > 1 {
                 let row = page_buttons(page, pages);
                 let _ = c.reply.send_embed_components(c.ctx, embed, vec![row]).await;
@@ -760,7 +760,7 @@ pub async fn handle_component(ctx: &Context, component: ComponentInteraction) {
                 .take(QUEUE_PAGE_SIZE)
                 .cloned()
                 .collect();
-            let embed = queue_embed("this server", &items, page, pages);
+            let embed = queue_embed("this server", st.current.as_ref(), &items, page, pages);
             let row = page_buttons(page, pages);
             let _ = component
                 .create_response(
