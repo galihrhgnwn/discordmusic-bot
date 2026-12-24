@@ -353,6 +353,12 @@ async fn maybe_autoplay_or_idle(ctx: &Context, guild_id: GuildId) {
         }
     }
 
+    // Playback has ended and nothing else is queued, so reflect the idle
+    // state in the voice channel status before the inactivity timer runs.
+    if let Some(vc) = snapshot.voice_channel_id {
+        update_voice_status(ctx, ChannelId::new(vc), None).await;
+    }
+
     if !snapshot.keep_join {
         let ctx = ctx.clone();
         let text_channel = snapshot.text_channel_id.map(ChannelId::new);
@@ -383,6 +389,16 @@ async fn maybe_autoplay_or_idle(ctx: &Context, guild_id: GuildId) {
 
 /// Leave the voice channel and reset per-guild runtime state.
 pub async fn leave_voice(ctx: &Context, guild_id: GuildId) {
+    // Clear the voice channel status before dropping the connection.
+    {
+        let state = State::state_arc(ctx).await;
+        let map = state.0.read().await;
+        if let Some(st) = map.get(&guild_id.get()) {
+            if let Some(vc) = st.voice_channel_id {
+                update_voice_status(ctx, ChannelId::new(vc), None).await;
+            }
+        }
+    }
     let mgr = manager(ctx).await;
     let _ = mgr.remove(guild_id).await;
     {
