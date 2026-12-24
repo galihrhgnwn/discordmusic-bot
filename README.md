@@ -33,6 +33,7 @@ flowchart TD
 - Audio streaming directly from YouTube via rst-ytdlp's InnerTube client; quality levels map to bitrate bands.
 - Playlist expansion with bounded concurrency; Spotify links resolve through oEmbed then search.
 - `/download` extracts the current song to mp3 using rst-ytdlp's downloader plus ffmpeg.
+- `/seek` jumps within the current song, accepting seconds or mm:ss.
 - Automatic voice channel status updates showing the current song title.
 - Idle disconnect after 5 minutes unless `/keepjoin` is enabled.
 - Video URLs with a `t=` timestamp start playback from that point, using ffmpeg for seeking.
@@ -83,6 +84,7 @@ Every command is available through both Discord slash commands and the `!` messa
 | `/now` | Show the currently playing song with a progress bar. |
 | `/history` | Show playback history. |
 | `/download` | Download the current song as mp3. |
+| `/seek position:<seconds|mm:ss>` | Jump to a position in the current song. |
 | `/recommend` | Queue related songs based on the current song. |
 | `/keepjoin` | Keep the bot in the voice channel after the queue ends. |
 | `/quitjoin` | Disable persistent voice channel mode. |

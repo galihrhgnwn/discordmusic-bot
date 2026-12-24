@@ -165,6 +165,7 @@ pub fn help_embed() -> CreateEmbed {
         **now** - Show the current song\n\n
         **history** - Show playback history\n\n
         **download** - Download the current song\n\n
+        **seek** <seconds|mm:ss> - Seek within the current song\n\n
         **recommend** - Related songs for the current song\n\n
         **keepjoin / quitjoin** - Toggle persistent voice presence\n\n
         **help** - Show this list";

@@ -112,6 +112,43 @@ pub fn progress_bar(elapsed: u64, total: u64, len: usize) -> String {
     "█".repeat(filled) + &"░".repeat(len - filled)
 }
 
+/// Parse a seek argument into seconds. Accepts plain seconds ("90"), clock
+/// times ("1:30", "1:02:03"), and YouTube-style durations ("1m30s").
+pub fn parse_seek_arg(arg: &str) -> Option<u64> {
+    let raw = arg.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if raw.chars().all(|c| c.is_ascii_digit())
+        || raw.bytes().any(|b| matches!(b, b'h' | b'm' | b's'))
+    {
+        if let Some(seconds) = parse_timestamp(&format!("https://example.com/?t={raw}")) {
+            return Some(seconds);
+        }
+    }
+    let parts: Vec<&str> = raw.split(':').collect();
+    match parts.len() {
+        2 => {
+            let m: u64 = parts[0].parse().ok()?;
+            let s: u64 = parts[1].parse().ok()?;
+            if s >= 60 {
+                return None;
+            }
+            Some(m * 60 + s)
+        }
+        3 => {
+            let h: u64 = parts[0].parse().ok()?;
+            let m: u64 = parts[1].parse().ok()?;
+            let s: u64 = parts[2].parse().ok()?;
+            if m >= 60 || s >= 60 {
+                return None;
+            }
+            Some(h * 3600 + m * 60 + s)
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,5 +233,18 @@ mod tests {
         assert_eq!(progress_bar(50, 100, 10), "█████░░░░░");
         assert_eq!(progress_bar(100, 100, 10), "█".repeat(10));
         assert_eq!(progress_bar(10, 0, 10), "░".repeat(10));
+    }
+
+    #[test]
+    fn parses_seek_arguments() {
+        assert_eq!(parse_seek_arg("90"), Some(90));
+        assert_eq!(parse_seek_arg("1:30"), Some(90));
+        assert_eq!(parse_seek_arg("1:02:03"), Some(3723));
+        assert_eq!(parse_seek_arg("1m30s"), Some(90));
+        assert_eq!(parse_seek_arg("1h2m3s"), Some(3723));
+        assert_eq!(parse_seek_arg("abc"), None);
+        assert_eq!(parse_seek_arg("1:90"), None);
+        assert_eq!(parse_seek_arg(""), None);
+        assert_eq!(parse_seek_arg("  "), None);
     }
 }

@@ -255,6 +255,28 @@ async fn on_track_end(ctx: &Context, guild_id: GuildId) {
         return;
     }
 
+    // A pending seek restarts the current song at the new position instead
+    // of advancing to the next track.
+    let seek_to = {
+        let mut map = state.0.write().await;
+        map.get_mut(&guild_id.get())
+            .and_then(|st| st.seek_pending.take())
+    };
+    if let Some(target) = seek_to {
+        {
+            let mut map = state.0.write().await;
+            if let Some(st) = map.get_mut(&guild_id.get()) {
+                if let Some(song) = st.current.as_mut() {
+                    song.start_time = Some(target);
+                }
+                st.started_at = None;
+                st.task_active = false;
+            }
+        }
+        play_current(ctx, guild_id).await;
+        return;
+    }
+
     // Loop mode: replay the same track.
     let loop_enabled = {
         let map = state.0.read().await;
@@ -371,6 +393,7 @@ pub async fn leave_voice(ctx: &Context, guild_id: GuildId) {
             st.pending_search.clear();
             st.queue_page = 1;
             st.current = None;
+            st.seek_pending = None;
         }
     }
 }
@@ -399,6 +422,7 @@ pub async fn stop(ctx: &Context, guild_id: GuildId) {
         st.stop_requested = true;
         st.queue.clear();
         st.autoplay = false;
+        st.seek_pending = None;
     }
     let track = {
         let map = state.0.read().await;

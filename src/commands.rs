@@ -15,7 +15,8 @@ use crate::embeds::{
 use crate::player;
 use crate::state::{Quality, State};
 use crate::utils::{
-    detect_input_type, parse_playlist_id, parse_timestamp, parse_video_id, InputType,
+    detect_input_type, format_duration, parse_playlist_id, parse_seek_arg, parse_timestamp,
+    parse_video_id, InputType,
 };
 use crate::youtube;
 
@@ -442,6 +443,56 @@ async fn handle_playback(c: &CmdCtx<'_>, cmd: &str) {
     }
 }
 
+/// Jump to a position in the current song. The seek is queued on the guild
+/// state and applied when the current track ends: the track is stopped and
+/// replayed from the new offset via ffmpeg.
+async fn handle_seek(c: &CmdCtx<'_>, args: &[String]) {
+    let Some(arg) = args.first() else {
+        c.send_error("Usage: seek <seconds|mm:ss>").await;
+        return;
+    };
+    let Some(target) = parse_seek_arg(arg) else {
+        c.send_error("Invalid seek time. Use seconds or mm:ss.")
+            .await;
+        return;
+    };
+    let state = State::state_arc(c.ctx).await;
+    let (track, duration) = {
+        let map = state.0.read().await;
+        match map.get(&c.guild_id.get()) {
+            Some(st) => match st.current.as_ref() {
+                Some(song) => (st.track.clone(), song.duration),
+                None => (None, 0),
+            },
+            None => (None, 0),
+        }
+    };
+    if duration == 0 && track.is_none() {
+        c.send_error("Nothing is playing").await;
+        return;
+    }
+    if duration > 0 && target >= duration {
+        c.send_error(format!(
+            "Seek target {target} exceeds the song duration of {duration} seconds"
+        ))
+        .await;
+        return;
+    }
+    {
+        let mut map = state.0.write().await;
+        let st = map.entry(c.guild_id.get()).or_default();
+        st.seek_pending = Some(target);
+    }
+    match track {
+        Some(t) => {
+            let _ = t.stop();
+        }
+        None => player::play_current(c.ctx, c.guild_id).await,
+    }
+    c.send_info(format!("Seeking to {}...", format_duration(target)))
+        .await;
+}
+
 async fn handle_volume(c: &CmdCtx<'_>, args: &[String]) {
     let Some(val) = args.first().and_then(|s| s.parse::<u8>().ok()) else {
         c.send_error("Volume must be 1-100").await;
@@ -586,6 +637,7 @@ pub async fn dispatch(c: &CmdCtx<'_>, name: &str, args: &[String]) {
             handle_playback(c, name).await
         }
         "volume" => handle_volume(c, args).await,
+        "seek" => handle_seek(c, args).await,
         "quality" => handle_quality(c, args).await,
         "shuffle" => handle_shuffle(c).await,
         "download" => handle_download(c).await,
@@ -850,6 +902,16 @@ pub fn slash_commands() -> Vec<CreateCommand> {
                     .add_string_choice("Lossless", "lossless"),
             ),
         CreateCommand::new("download").description("Download the current song"),
+        CreateCommand::new("seek")
+            .description("Seek within the current song")
+            .add_option(
+                CreateCommandOption::new(
+                    CommandOptionType::String,
+                    "position",
+                    "Target position in seconds or mm:ss",
+                )
+                .required(true),
+            ),
         CreateCommand::new("recommend")
             .description("Get recommendations based on the current song"),
         CreateCommand::new("keepjoin").description("Keep the bot in the voice channel"),
