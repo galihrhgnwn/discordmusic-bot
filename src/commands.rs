@@ -128,6 +128,10 @@ async fn ensure_voice_and_play(c: &CmdCtx<'_>) {
         let state = State::state_arc(c.ctx).await;
         let mut map = state.0.write().await;
         let st = map.entry(c.guild_id.get()).or_default();
+        if !st.prefs_loaded {
+            let cfg = config(c.ctx).await;
+            st.load_prefs(&cfg.data_dir, c.guild_id.get());
+        }
         st.voice_channel_id = Some(voice_channel.get());
         st.text_channel_id = Some(c.reply.channel_id().get());
         st.last_activity = Instant::now();
@@ -528,10 +532,13 @@ async fn handle_volume(c: &CmdCtx<'_>, args: &[String]) {
         return;
     }
     let state = State::state_arc(c.ctx).await;
+    let cfg = config(c.ctx).await;
     let track = {
         let mut map = state.0.write().await;
         let st = map.entry(c.guild_id.get()).or_default();
         st.volume = val;
+        st.prefs_loaded = true;
+        let _ = st.save_prefs(&cfg.data_dir, c.guild_id.get());
         st.track.clone()
     };
     player::set_volume(track.as_ref(), val).await;
@@ -545,9 +552,12 @@ async fn handle_quality(c: &CmdCtx<'_>, args: &[String]) {
         .unwrap_or(Quality::High);
     {
         let state = State::state_arc(c.ctx).await;
+        let cfg = config(c.ctx).await;
         let mut map = state.0.write().await;
         let st = map.entry(c.guild_id.get()).or_default();
         st.quality = q;
+        st.prefs_loaded = true;
+        let _ = st.save_prefs(&cfg.data_dir, c.guild_id.get());
     }
     c.send_info(format!(" Quality set to: {}", q.as_str()))
         .await;
@@ -625,9 +635,12 @@ async fn handle_recommend(c: &CmdCtx<'_>) {
 async fn handle_join_mode(c: &CmdCtx<'_>, keep: bool) {
     {
         let state = State::state_arc(c.ctx).await;
+        let cfg = config(c.ctx).await;
         let mut map = state.0.write().await;
         let st = map.entry(c.guild_id.get()).or_default();
         st.keep_join = keep;
+        st.prefs_loaded = true;
+        let _ = st.save_prefs(&cfg.data_dir, c.guild_id.get());
     }
     c.send_info(if keep {
         " Keep join enabled: the bot stays in the voice channel."

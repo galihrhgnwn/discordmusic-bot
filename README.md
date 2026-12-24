@@ -32,6 +32,8 @@ flowchart TD
   over HTTP) are played as-is without YouTube resolution.
 - Search results presented in a Discord select menu; the requester picks a track.
 - Per-server queues with skip, pause, resume, loop, autoplay, shuffle, and volume controls.
+- Volume, quality, and persistent-join preferences are saved per server and
+  restored the next time the bot starts.
 - Audio streaming directly from YouTube via rst-ytdlp's InnerTube client; quality levels map to bitrate bands.
 - Playlist expansion with bounded concurrency; Spotify links resolve through oEmbed then search.
 - `/download` extracts the current song to mp3 using rst-ytdlp's downloader plus ffmpeg.

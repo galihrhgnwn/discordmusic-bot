@@ -73,6 +73,7 @@ pub struct GuildState {
     pub pending_search: Vec<Song>,
     pub queue_page: usize,
     pub last_activity: Instant,
+    pub prefs_loaded: bool,
 }
 
 impl Default for GuildState {
@@ -96,6 +97,7 @@ impl Default for GuildState {
             pending_search: Vec::new(),
             queue_page: 1,
             last_activity: Instant::now(),
+            prefs_loaded: false,
         }
     }
 }
@@ -142,6 +144,55 @@ impl GuildState {
     pub fn history(&self) -> Vec<Song> {
         self.history.clone()
     }
+
+    /// Path to the file that persists per-guild preferences.
+    fn prefs_path(data_dir: &str, guild_id: u64) -> std::path::PathBuf {
+        std::path::PathBuf::from(data_dir).join(format!("guild-{guild_id}.json"))
+    }
+
+    /// Load saved volume, quality, and join-mode preferences for this guild
+    /// when a preferences file exists. Marks the state as loaded so a later
+    /// command does not overwrite runtime changes with stale file values.
+    pub fn load_prefs(&mut self, data_dir: &str, guild_id: u64) {
+        self.prefs_loaded = true;
+        let Ok(text) = std::fs::read_to_string(Self::prefs_path(data_dir, guild_id)) else {
+            return;
+        };
+        let Ok(prefs) = serde_json::from_str::<PersistedPrefs>(&text) else {
+            return;
+        };
+        if (1..=100).contains(&prefs.volume) {
+            self.volume = prefs.volume;
+        }
+        self.quality = Quality::parse(&prefs.quality);
+        self.keep_join = prefs.keep_join;
+    }
+
+    /// Save the volume, quality, and join-mode preferences for this guild so
+    /// they survive a bot restart.
+    pub fn save_prefs(&self, data_dir: &str, guild_id: u64) -> std::io::Result<()> {
+        let prefs = PersistedPrefs {
+            volume: self.volume,
+            quality: self.quality.as_str().to_string(),
+            keep_join: self.keep_join,
+        };
+        let path = Self::prefs_path(data_dir, guild_id);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(
+            path,
+            serde_json::to_vec_pretty(&prefs).expect("serialize prefs"),
+        )
+    }
+}
+
+/// Subset of guild state that survives a bot restart.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct PersistedPrefs {
+    volume: u8,
+    quality: String,
+    keep_join: bool,
 }
 
 /// Global state map keyed by guild id.
@@ -252,5 +303,42 @@ mod tests {
         assert_eq!(Quality::parse("high"), Quality::High);
         assert_eq!(Quality::parse("lossless"), Quality::Lossless);
         assert_eq!(Quality::parse("junk"), Quality::High);
+    }
+
+    #[test]
+    fn prefs_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("smusic-prefs-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("guild-7.json");
+        let _ = std::fs::remove_file(&path);
+
+        let s = GuildState {
+            volume: 42,
+            quality: Quality::Medium,
+            keep_join: true,
+            ..Default::default()
+        };
+        s.save_prefs(dir.to_str().unwrap(), 7).unwrap();
+
+        let mut loaded = GuildState::default();
+        loaded.load_prefs(dir.to_str().unwrap(), 7);
+        assert_eq!(loaded.volume, 42);
+        assert_eq!(loaded.quality, Quality::Medium);
+        assert!(loaded.keep_join);
+        assert!(loaded.prefs_loaded);
+
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn prefs_load_missing_file_is_quiet() {
+        let dir = std::env::temp_dir().join(format!("smusic-prefs-missing-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut s = GuildState::default();
+        s.load_prefs(dir.to_str().unwrap(), 99);
+        assert!(s.prefs_loaded);
+        assert_eq!(s.volume, 100);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
