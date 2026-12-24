@@ -7,6 +7,7 @@ pub enum InputType {
     YoutubeVideo,
     YoutubePlaylist,
     Spotify,
+    DirectUrl,
     Search,
 }
 
@@ -14,10 +15,14 @@ pub fn detect_input_type(input: &str) -> InputType {
     if input.starts_with("http://") || input.starts_with("https://") {
         if input.contains("spotify.com") {
             InputType::Spotify
-        } else if input.contains("list=") {
-            InputType::YoutubePlaylist
+        } else if input.contains("youtube.com") || input.contains("youtu.be") {
+            if input.contains("list=") {
+                InputType::YoutubePlaylist
+            } else {
+                InputType::YoutubeVideo
+            }
         } else {
-            InputType::YoutubeVideo
+            InputType::DirectUrl
         }
     } else {
         InputType::Search
@@ -171,6 +176,26 @@ mod tests {
         assert_eq!(
             detect_input_type("https://open.spotify.com/track/12345"),
             InputType::Spotify
+        );
+    }
+
+    #[test]
+    fn detects_direct_urls() {
+        assert_eq!(
+            detect_input_type("https://cdn.example.com/mix.mp3"),
+            InputType::DirectUrl
+        );
+        assert_eq!(
+            detect_input_type("https://soundcloud.com/artist/track"),
+            InputType::DirectUrl
+        );
+        assert_eq!(
+            detect_input_type("https://example.com/podcast?list=episodes"),
+            InputType::DirectUrl
+        );
+        assert_eq!(
+            detect_input_type("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123"),
+            InputType::YoutubePlaylist
         );
     }
 

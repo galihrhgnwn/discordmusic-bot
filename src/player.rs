@@ -79,9 +79,14 @@ async fn try_play_song(
         let data = ctx.data.read().await;
         data.get::<ConfigArc>().expect("Config in TypeMap").clone()
     };
-    let stream_url = youtube::get_stream_url(&config, &song.video_id, quality)
-        .await
-        .map_err(|e| format!("Stream failed: {e}"))?;
+    let stream_url = if song.video_id.is_empty() {
+        // Direct media URLs bypass YouTube resolution entirely.
+        song.url.clone()
+    } else {
+        youtube::get_stream_url(&config, &song.video_id, quality)
+            .await
+            .map_err(|e| format!("Stream failed: {e}"))?
+    };
 
     // Songs enqueued from a URL with a `t=` timestamp start at that offset.
     // Seeking is delegated to ffmpeg by placing `-ss` before the input, so

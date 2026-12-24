@@ -262,6 +262,30 @@ async fn play_spotify(c: &CmdCtx<'_>, input: &str) {
     }
 }
 
+/// Play a direct media URL by streaming it without YouTube resolution.
+async fn play_direct_url(c: &CmdCtx<'_>, url: &str) {
+    let title = url
+        .rsplit('/')
+        .find(|s| !s.is_empty())
+        .unwrap_or("Stream")
+        .to_string();
+    let quality = quality_of(c.ctx, c.guild_id).await;
+    let song = crate::state::Song {
+        video_id: String::new(),
+        title,
+        url: url.to_string(),
+        duration: 0,
+        thumbnail: String::new(),
+        author: String::new(),
+        requester: c.author.tag().to_owned(),
+        requester_id: c.author.id.get().to_string(),
+        quality: quality.as_str().to_string(),
+        start_time: None,
+        source_note: "Direct media URL".into(),
+    };
+    enqueue_and_play(c, song).await;
+}
+
 /// Search with a select menu for the user to pick from.
 async fn play_search(c: &CmdCtx<'_>, query: &str) {
     let cfg = config(c.ctx).await;
@@ -311,6 +335,7 @@ async fn handle_play(c: &CmdCtx<'_>, args: &[String]) {
         InputType::YoutubeVideo => play_video(c, &input).await,
         InputType::YoutubePlaylist => play_playlist(c, &input).await,
         InputType::Spotify => play_spotify(c, &input).await,
+        InputType::DirectUrl => play_direct_url(c, &input).await,
         InputType::Search => play_search(c, &input).await,
     }
 }

@@ -28,6 +28,8 @@ flowchart TD
 ## Features
 
 - Play songs, playlists, and media URLs through slash commands or `!` prefix.
+- Direct media URLs (MP3, M4A, Opus, FLAC, and other streamable audio served
+  over HTTP) are played as-is without YouTube resolution.
 - Search results presented in a Discord select menu; the requester picks a track.
 - Per-server queues with skip, pause, resume, loop, autoplay, shuffle, and volume controls.
 - Audio streaming directly from YouTube via rst-ytdlp's InnerTube client; quality levels map to bitrate bands.
@@ -68,7 +70,7 @@ Every command is available through both Discord slash commands and the `!` messa
 
 | Command | Description |
 | --- | --- |
-| `/play query:<title or URL>` | Play a song, playlist, or Spotify link. Search results open a selection menu. |
+| `/play query:<title or URL>` | Play a song, playlist, Spotify link, or direct audio URL. Search results open a selection menu. |
 | `/queue view` | View the queue (paginated when long). |
 | `/queue clear` | Clear the queue. |
 | `/queue remove index:<number>` | Remove an item from the queue. |
