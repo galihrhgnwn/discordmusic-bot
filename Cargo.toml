@@ -1,6 +1,6 @@
 [package]
 name = "smusic-bot"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "A Discord music bot written in Rust"
 authors = ["Magalih Irham Gunawan <mirhamgunawan@gmail.com>"]
@@ -11,8 +11,9 @@ license = "MIT"
 serenity = { version = "0.12", default-features = false, features = ["client", "gateway", "http", "model", "cache", "voice", "collector", "builder", "rustls_backend"] }
 songbird = { version = "0.6", features = ["serenity"] }
 rst-ytdlp = { git = "https://github.com/galihrhgnwn/rst-ytdlp" }
+symphonia = { version = "0.5", features = ["aac", "adpcm", "alac", "flac", "isomp4", "mkv", "mp3", "ogg", "pcm", "vorbis", "wav"] }
 tokio = { version = "1", features = ["full"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "cookies"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
