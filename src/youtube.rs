@@ -18,12 +18,106 @@ use rst_ytdlp::util::sanitize_filename;
 use crate::config::Config;
 use crate::state::{Quality, Song};
 
+/// Path to the YouTube cookie file managed by /auth login and /auth logout.
+pub fn auth_cookies_path(config: &Config) -> std::path::PathBuf {
+    std::path::PathBuf::from(&config.data_dir)
+        .join("auth")
+        .join("cookies.txt")
+}
+
+/// Parse a Netscape cookie block into (name, value, secure) tuples.
+/// Lines must be tab-separated with at least 7 fields. Expired and empty
+/// cookies are skipped.
+fn parse_netscape_block(text: &str) -> Result<Vec<(String, String, bool)>, String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let mut out = Vec::new();
+    for (idx, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        let line = if let Some(rest) = line.strip_prefix("#HttpOnly_") {
+            rest
+        } else {
+            line
+        };
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').map(str::trim).collect();
+        if fields.len() < 7 {
+            return Err(format!("line {}: expected 7 tab-separated fields", idx + 1));
+        }
+        let secure = fields[3].eq_ignore_ascii_case("true");
+        let expires: i64 = fields[4]
+            .parse()
+            .map_err(|_| format!("line {}: bad expiration timestamp", idx + 1))?;
+        if expires > 0 && expires < now {
+            continue;
+        }
+        let value = fields[6].to_string();
+        if value.is_empty() {
+            continue;
+        }
+        out.push((fields[5].to_string(), value, secure));
+    }
+    if out.is_empty() {
+        return Err("no valid cookies were found in the pasted text".into());
+    }
+    Ok(out)
+}
+
+/// Save a Netscape-format cookie block for use by the InnerTube client.
+/// Returns how many cookies were accepted.
+pub fn save_auth_cookies(config: &Config, text: &str) -> Result<usize, String> {
+    let parsed = parse_netscape_block(text)?;
+    let path = auth_cookies_path(config);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    Ok(parsed.len())
+}
+
+/// Remove the saved YouTube cookies. Returns true when a cookie file existed.
+pub fn clear_auth_cookies(config: &Config) -> bool {
+    std::fs::remove_file(auth_cookies_path(config)).is_ok()
+}
+
 /// Build a shared InnerTube HTTP client.
 ///
-/// No proxy or cookie jar is used; the client only needs the public
-/// endpoints for search, player info, and playlist expansion.
-async fn client() -> Result<reqwest::Client, String> {
-    api::http_client(None, None).map_err(|e| e.to_string())
+/// When /auth login saved a cookie file it is loaded into the jar so the
+/// player and search requests look authenticated. Otherwise the client
+/// only uses the public endpoints for search, player info, and playlist
+/// expansion.
+async fn client(config: &Config) -> Result<reqwest::Client, String> {
+    let path = auth_cookies_path(config);
+    let jar = if path.exists() {
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                let jar = reqwest::cookie::Jar::default();
+                if let Ok(cookies) = parse_netscape_block(&text) {
+                    let base = reqwest::Url::parse("https://www.youtube.com/")
+                        .map_err(|e| e.to_string())?;
+                    for (name, value, secure) in cookies {
+                        let secure_part = if secure { "; Secure" } else { "" };
+                        // A cookie exported for any YouTube host is stored against
+                        // the youtube.com domain so it applies to the watch page
+                        // and the InnerTube endpoints alike.
+                        jar.add_cookie_str(
+                            &format!("{name}={value}; Domain=.youtube.com; Path=/{secure_part}"),
+                            &base,
+                        );
+                    }
+                }
+                Some(jar)
+            }
+            Err(_) => None,
+        }
+    } else {
+        None
+    };
+    api::http_client(None, jar).map_err(|e| e.to_string())
 }
 
 /// Build a `Song` from raw video details.
@@ -86,14 +180,14 @@ fn pick_audio_for_quality(pr: &PlayerResponse, quality: Quality) -> Option<&Form
 
 /// Search YouTube for `query`, returning up to `limit` results.
 pub async fn search(
-    _config: &Config,
+    config: &Config,
     query: &str,
     limit: usize,
     requester: &str,
     requester_id: &str,
     quality: Quality,
 ) -> Result<Vec<Song>, String> {
-    let http = client().await?;
+    let http = client(config).await?;
     let results = search::search(&http, query, limit.max(1))
         .await
         .map_err(|e| e.to_string())?;
@@ -117,13 +211,13 @@ pub async fn search(
 
 /// Fetch full metadata for a single video.
 pub async fn get_video_info(
-    _config: &Config,
+    config: &Config,
     video_id: &str,
     requester: &str,
     requester_id: &str,
     quality: Quality,
 ) -> Result<Song, String> {
-    let http = client().await?;
+    let http = client(config).await?;
     let (_, details) = api::fetch_player_response(&http, video_id)
         .await
         .map_err(|e| e.to_string())?;
@@ -142,7 +236,7 @@ pub async fn get_video_info(
 /// is fetched with bounded concurrency. Entries that fail to resolve are
 /// skipped.
 pub async fn get_playlist(
-    _config: &Config,
+    config: &Config,
     url: &str,
     limit: usize,
     requester: &str,
@@ -151,7 +245,7 @@ pub async fn get_playlist(
 ) -> Result<Vec<Song>, String> {
     let list_id = crate::utils::parse_playlist_id(url)
         .ok_or_else(|| "Could not parse playlist ID from URL".to_string())?;
-    let http = client().await?;
+    let http = client(config).await?;
     let ids = playlist::fetch_playlist_video_ids(&http, &list_id)
         .await
         .map_err(|e| e.to_string())?;
@@ -191,11 +285,11 @@ pub async fn get_playlist(
 /// The URL is resolved fresh at play time so queued songs always stream
 /// from a still-valid signed URL.
 pub async fn get_stream_url(
-    _config: &Config,
+    config: &Config,
     video_id: &str,
     quality: Quality,
 ) -> Result<String, String> {
-    let http = client().await?;
+    let http = client(config).await?;
     let (player, _) = api::fetch_player_response(&http, video_id)
         .await
         .map_err(|e| e.to_string())?;
@@ -302,7 +396,7 @@ pub async fn download_audio(
     video_id: &str,
     title: &str,
 ) -> Result<String, String> {
-    let http = client().await?;
+    let http = client(config).await?;
     let (player, _) = api::fetch_player_response(&http, video_id)
         .await
         .map_err(|e| e.to_string())?;
@@ -422,5 +516,26 @@ mod tests {
     fn quality_returns_none_without_audio() {
         let pr = PlayerResponse::default();
         assert!(pick_audio_for_quality(&pr, Quality::High).is_none());
+    }
+
+    #[test]
+    fn netscape_block_parses_valid_cookies() {
+        let text = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tFALSE\t0\tCONSENT\tYES+cb\n#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t4102444800\tSID\tabc123\n";
+        let cookies = parse_netscape_block(text).unwrap();
+        assert_eq!(cookies.len(), 2);
+        assert_eq!(cookies[1].0, "SID");
+        assert!(cookies[1].2);
+    }
+
+    #[test]
+    fn netscape_block_skips_expired_cookies() {
+        let text = ".youtube.com\tTRUE\t/\tFALSE\t1\tEXPIRED\tgone\n";
+        assert!(parse_netscape_block(text).is_err());
+    }
+
+    #[test]
+    fn netscape_block_rejects_short_lines() {
+        assert!(parse_netscape_block(".youtube.com\tTRUE\t/").is_err());
+        assert!(parse_netscape_block("").is_err());
     }
 }

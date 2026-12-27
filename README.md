@@ -90,6 +90,9 @@ Every command is available through both Discord slash commands and the `!` messa
 | `/download` | Download the current song as mp3. |
 | `/seek position:<seconds|mm:ss>` | Jump to a position in the current song. |
 | `/recommend` | Queue related songs based on the current song. |
+| `/auth login [cookies]` | Save YouTube cookies exported from a browser logged into YouTube (Netscape format). Without the optional argument, paste the cookie block as the next message within 2 minutes. |
+| `/auth logout` | Remove the saved YouTube cookies. |
+| `/auth status` | Show whether YouTube cookies are configured. |
 | `/keepjoin` | Keep the bot in the voice channel after the queue ends. |
 | `/quitjoin` | Disable persistent voice channel mode. |
 | `/help` | Show the command list. |
@@ -121,6 +124,7 @@ Keep the working tree clean and never commit credentials or runtime caches. Unit
 ## Known Limitations
 
 - YouTube cookie authentication (`/auth`) and music charts (`/chart`) from the original bot are not ported. They depend on authenticated InnerTube sessions; rst-ytdlp does not expose that flow yet.
+- `/auth login` stores a Netscape cookie export under `DATA_DIR/auth/cookies.txt`; the InnerTube client loads it so age-gated or IP-flagged requests are authenticated.
 - Personal YouTube Music playlists (`/playlist`) are not ported for the same reason.
 - Timestamp seeking (`t=`) jumps within the media, but some live streams ignore seek requests and start from the live edge.
 

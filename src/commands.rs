@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serenity::all::{
     ChannelId, CommandDataOptionValue, CommandInteraction, CommandOptionType, ComponentInteraction,
@@ -666,6 +666,83 @@ async fn handle_shuffle(c: &CmdCtx<'_>) {
     }
 }
 
+/// How long a pending /auth login waits for the pasted cookie block.
+const AUTH_LOGIN_TTL: Duration = Duration::from_secs(120);
+
+/// Handle /auth login, /auth logout, and /auth status.
+///
+/// Login flow: when no cookie text comes with the command, the bot arms a
+/// pending login for this guild and the user pastes the exported Netscape
+/// cookie block as their next message. The raw message content is captured
+/// before command parsing so multi-line pastes survive intact.
+async fn handle_auth(c: &CmdCtx<'_>, args: &[String]) {
+    let sub = args.first().map(|s| s.to_ascii_lowercase());
+    match sub.as_deref() {
+        Some("login") => {
+            // Allow a short inline block: `auth login <cookies...>`
+            let inline = args[1..].join(" ").trim().to_string();
+            if inline.len() >= 40 {
+                let cfg = config(c.ctx).await;
+                match youtube::save_auth_cookies(&cfg, &inline) {
+                    Ok(n) => {
+                        c.send_info(format!(
+                            " Saved {n} cookies. YouTube requests are now authenticated."
+                        ))
+                        .await;
+                    }
+                    Err(e) => {
+                        c.send_error(format!("Could not save cookies: {e}")).await;
+                    }
+                }
+                return;
+            }
+            let state = State::state_arc(c.ctx).await;
+            {
+                let mut map = state.0.write().await;
+                let st = map.entry(c.guild_id.get()).or_default();
+                st.pending_auth = Some(crate::state::AuthPending {
+                    user_id: c.author.id.get(),
+                    created_at: Instant::now(),
+                });
+            }
+            c.send_info(
+                "Send the cookie block as your next message. Export it with a browser \
+                 extension (Netscape format) and paste it here within 2 minutes. Do this \
+                 in a private channel or DM.",
+            )
+            .await;
+        }
+        Some("logout") => {
+            let cfg = config(c.ctx).await;
+            let removed = youtube::clear_auth_cookies(&cfg);
+            {
+                let state = State::state_arc(c.ctx).await;
+                let mut map = state.0.write().await;
+                if let Some(st) = map.get_mut(&c.guild_id.get()) {
+                    st.pending_auth = None;
+                }
+            }
+            c.send_info(if removed {
+                " Logged out: YouTube cookies removed."
+            } else {
+                " Not logged in (no cookie file found)."
+            })
+            .await;
+        }
+        _ => {
+            let cfg = config(c.ctx).await;
+            let path = youtube::auth_cookies_path(&cfg);
+            if path.exists() {
+                c.send_info(format!(" Logged in. Cookie file: {}", path.display()))
+                    .await;
+            } else {
+                c.send_info(" Not logged in. Use /auth login and paste a cookies.txt export.")
+                    .await;
+            }
+        }
+    }
+}
+
 /// Route a command name to its implementation.
 pub async fn dispatch(c: &CmdCtx<'_>, name: &str, args: &[String]) {
     match name {
@@ -682,6 +759,7 @@ pub async fn dispatch(c: &CmdCtx<'_>, name: &str, args: &[String]) {
         "recommend" => handle_recommend(c).await,
         "keepjoin" => handle_join_mode(c, true).await,
         "quitjoin" => handle_join_mode(c, false).await,
+        "auth" => handle_auth(c, args).await,
         "help" => {
             let _ = c.reply.send_embed(c.ctx, help_embed()).await;
         }
@@ -746,6 +824,59 @@ pub async fn handle_message(ctx: &Context, msg: &Message, content: &str) {
     if msg.author.bot {
         return;
     }
+
+    // A pending /auth login consumes the next message as cookie data before
+    // any command parsing happens, so multi-line pastes are preserved.
+    let take_paste = {
+        let state = State::state_arc(ctx).await;
+        let mut map = state.0.write().await;
+        if let Some(st) = map.get_mut(&guild_id.get()) {
+            if let Some(p) = st.pending_auth.as_ref() {
+                if p.user_id == msg.author.id.get() && p.created_at.elapsed() < AUTH_LOGIN_TTL {
+                    st.pending_auth = None;
+                    true
+                } else if p.created_at.elapsed() >= AUTH_LOGIN_TTL {
+                    st.pending_auth = None;
+                    false
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+    };
+    if take_paste {
+        let cfg = config(ctx).await;
+        match youtube::save_auth_cookies(&cfg, content) {
+            Ok(n) => {
+                let _ = msg
+                    .channel_id
+                    .send_message(
+                        &ctx.http,
+                        CreateMessage::new().embed(crate::embeds::info_embed(format!(
+                            " Saved {n} cookies. YouTube requests are now authenticated."
+                        ))),
+                    )
+                    .await;
+            }
+            Err(e) => {
+                let _ = msg
+                    .channel_id
+                    .send_message(
+                        &ctx.http,
+                        CreateMessage::new().embed(crate::embeds::error_embed(format!(
+                            "Could not save cookies: {e}"
+                        ))),
+                    )
+                    .await;
+            }
+        }
+        return;
+    }
+
     let args = parse_prefix_args(content);
     let Some(name) = args.first().cloned() else {
         return;
@@ -955,6 +1086,33 @@ pub fn slash_commands() -> Vec<CreateCommand> {
         CreateCommand::new("keepjoin").description("Keep the bot in the voice channel"),
         CreateCommand::new("quitjoin").description("Disable persistent voice channel mode"),
         CreateCommand::new("help").description("Show the command list"),
+        CreateCommand::new("auth")
+            .description("Manage YouTube authentication cookies")
+            .add_option(
+                CreateCommandOption::new(
+                    CommandOptionType::SubCommand,
+                    "login",
+                    "Log in by pasting a cookies.txt export",
+                )
+                .add_sub_option(
+                    CreateCommandOption::new(
+                        CommandOptionType::String,
+                        "cookies",
+                        "Netscape cookie block (optional; paste it in chat instead)",
+                    )
+                    .required(false),
+                ),
+            )
+            .add_option(CreateCommandOption::new(
+                CommandOptionType::SubCommand,
+                "logout",
+                "Remove the saved YouTube cookies",
+            ))
+            .add_option(CreateCommandOption::new(
+                CommandOptionType::SubCommand,
+                "status",
+                "Show whether YouTube cookies are configured",
+            )),
     ]
 }
 

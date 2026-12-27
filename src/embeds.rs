@@ -168,6 +168,7 @@ pub fn help_embed() -> CreateEmbed {
         **seek** <seconds|mm:ss> - Seek within the current song\n\n
         **recommend** - Related songs for the current song\n\n
         **keepjoin / quitjoin** - Toggle persistent voice presence\n\n
+        **auth** login|logout|status - Manage YouTube cookies\n\n
         **help** - Show this list";
     CreateEmbed::new()
         .title(" smusic bot - Commands")

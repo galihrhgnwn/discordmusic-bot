@@ -36,6 +36,13 @@ impl Quality {
     }
 }
 
+/// A pending /auth login waiting for the user to paste cookie data.
+#[derive(Debug, Clone)]
+pub struct AuthPending {
+    pub user_id: u64,
+    pub created_at: Instant,
+}
+
 /// A single queued track.
 #[derive(Debug, Clone)]
 pub struct Song {
@@ -74,6 +81,7 @@ pub struct GuildState {
     pub queue_page: usize,
     pub last_activity: Instant,
     pub prefs_loaded: bool,
+    pub pending_auth: Option<AuthPending>,
 }
 
 impl Default for GuildState {
@@ -98,6 +106,7 @@ impl Default for GuildState {
             queue_page: 1,
             last_activity: Instant::now(),
             prefs_loaded: false,
+            pending_auth: None,
         }
     }
 }
